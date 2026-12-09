@@ -711,6 +711,16 @@ type BatchProcessor struct {
     buffer   chan Task
     ticker   *time.Ticker
     done     chan struct{}
+    currentBatch []Task // 当前攒的批次，nil 即可用，无需预分配
+    batchSize    int    // 攒够多少个立即处理，必须 > 0
+}
+
+func NewBatchProcessor(batchSize, bufferLen int) *BatchProcessor {
+    return &BatchProcessor{
+        buffer:    make(chan Task, bufferLen), // 快递柜要造出来，bufferLen 是柜子容量
+        done:      make(chan struct{}),        // 退出信号channel，调用方 close(bp.done) 触发优雅退出
+        batchSize: batchSize,                  // 必须 > 0，否则退化成来一个处理一个
+    }
 }
 
 func (bp *BatchProcessor) Start() {
@@ -723,19 +733,21 @@ func (bp *BatchProcessor) Start() {
         for {
             select {
             case <-bp.done:
-                // 处理剩余任务
-                bp.processBatch()
-                return
-            
+                 // 先把 buffer 里剩余任务取干净，再处理最后一批
+                for {
+                    select {
+                    case task := <-bp.buffer:
+                        bp.currentBatch = append(bp.currentBatch, task)
+                    default:
+                        bp.processBatch()
+                        return
+                    }
+                }    
             case task := <-bp.buffer:
-                // 收集任务（非阻塞）
-                select {
-                case bp.currentBatch = append(bp.currentBatch, task):
-                default:
-                    // buffer 满了，立即处理
+                bp.currentBatch = append(bp.currentBatch, task)
+                if len(bp.currentBatch) >= bp.batchSize { // 攒够一批，立即处理
                     bp.processBatch()
-                    bp.currentBatch = append(bp.currentBatch, task)
-                }
+                }    
             
             case <-bp.ticker.C:
                 // 定时触发批处理

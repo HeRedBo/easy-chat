@@ -81,10 +81,6 @@ func (s *Server) ServerWs(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	conn := NewConn(s, w, r)
-	if conn == nil {
-		return
-	}
 	// 添加鉴权
 	if !s.authentication.Auth(w, r) {
 		s.Infof("Websocket server authentication failed")
@@ -93,6 +89,11 @@ func (s *Server) ServerWs(w http.ResponseWriter, r *http.Request) {
 			s.Errorf("server handler ws write err : %v", err)
 			return
 		}
+		return
+	}
+
+	conn := NewConn(s, w, r)
+	if conn == nil {
 		return
 	}
 
