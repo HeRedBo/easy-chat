@@ -14,7 +14,7 @@ func Push(svc *svc.ServiceContext) websocket.HandlerFunc {
 
 		// 使用公共包的 Decode 函数
 		if err := mapstructure.Decode(msg.Data, &data); err != nil {
-			_ = srv.Send(websocket.NewErrMessage(err))
+			_ = srv.Send(websocket.NewErrMessage("", err))
 			return
 		}
 		// 发送的目标

@@ -11,8 +11,7 @@ type serverOption struct {
 	ack        AckType
 	actTimeout time.Duration
 
-	maxConnectionIdle time.Duration
-	concurrency       int
+	concurrency int
 }
 
 func NewServerOption(opts ...ServerOptions) serverOption {
@@ -44,14 +43,6 @@ func WithServerPatten(patten string) ServerOptions {
 func WithServerAck(ack AckType) ServerOptions {
 	return func(opt *serverOption) {
 		opt.ack = ack
-	}
-}
-
-func WithServerMaxConnectionIdle(maxConnectionIdle time.Duration) ServerOptions {
-	return func(opt *serverOption) {
-		if maxConnectionIdle > 0 {
-			opt.maxConnectionIdle = maxConnectionIdle
-		}
 	}
 }
 

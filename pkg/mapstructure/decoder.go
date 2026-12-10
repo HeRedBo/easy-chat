@@ -1,6 +1,7 @@
 package mapstructure
 
 import (
+	"strings"
 	"unicode"
 
 	"github.com/mitchellh/mapstructure"
@@ -18,7 +19,13 @@ func NewDecoder(result interface{}) *Decoder {
 		Result:           result,
 		TagName:          "mapstructure",
 		MatchName: func(mapKey, structField string) bool {
-			return mapKey == structField || toSnakeCase(mapKey) == structField
+			// 前两条是原有规则（精确相等 / snake_case 对应，优先级不变）；
+			// 最后一条大小写不敏感兜底：结构体忘写 mapstructure 标签时（如 snake_case 的
+			// map key 对 CamelCase 字段名），否则字段会被静默丢弃——解码器未开启
+			// ErrorUnused/ErrorUnset，丢字段不会报任何错误
+			return mapKey == structField ||
+				toSnakeCase(mapKey) == structField ||
+				strings.EqualFold(mapKey, structField)
 		},
 	}
 	return &Decoder{config: config}

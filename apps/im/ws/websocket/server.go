@@ -3,7 +3,9 @@ package websocket
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -113,19 +115,21 @@ func (s *Server) addConn(conn *Conn, req *http.Request) {
 	uid := s.authentication.UserId(req)
 
 	s.RWMutex.Lock()
-	defer s.RWMutex.Unlock()
-
-	// 验证用户是否之前登入过
-	if c := s.userToConn[uid]; c != nil {
-		// 关闭之前的连接
-		err := c.Close()
-		if err != nil {
-			return
-		}
+	// 同一账号重复登录：先把旧连接从两张路由表捅掉，
+	// 否则旧连接退出时会按 uid 把新连接的路由项反向删掉
+	old := s.userToConn[uid]
+	if old != nil && old != conn {
+		delete(s.connToUser, old)
+		delete(s.userToConn, uid)
 	}
-
 	s.connToUser[conn] = uid
 	s.userToConn[uid] = conn
+	s.RWMutex.Unlock()
+
+	// 路由表摘干净后再关旧连接，避免持锁做 socket 关闭；uid 直接传入，因为表里已经查不到了
+	if old != nil && old != conn {
+		s.closeWithReason(old, uid, "重复登录被新连接替换", nil)
+	}
 }
 
 // 根据连接对象执行任务
@@ -142,12 +146,24 @@ func (s *Server) handlerConn(conn *Conn) {
 
 	// 5. 循环读取客户端消息
 	for {
+		// 读协程会被业务背压短暂卡住（等 handlerWrite 腾出队列），所以每轮读都重新计时：
+		// 语义是「本次等待入站数据的上限」，不是「距上次 Pong 的上限」
+		if err := conn.SetReadDeadline(time.Now().Add(defaultPongWait)); err != nil {
+			s.closeWithReason(conn, s.GetUser(conn), "设置读超时失败", err)
+			return
+		}
+
 		// 读取消息（类型：文本/二进制/Ping/Pong/Close）
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
-			s.Error("websocket.读取消息失败 err: %v, userId %s", err, "")
-			// 关闭并删除连接
-			s.Close(conn)
+			// 读超时 = PongWait 内没等到 Pong；其余多是对端发 Close 或网络断开。
+			// 读超时后 gorilla 的连接状态不可恢复，只能走关闭路径
+			reason := "对端关闭"
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				reason = "pong 超时"
+			}
+			s.closeWithReason(conn, s.GetUser(conn), reason, err)
 			return
 		}
 
@@ -157,14 +173,15 @@ func (s *Server) handlerConn(conn *Conn) {
 		err = json.Unmarshal(msg, &message)
 		if err != nil {
 			s.Errorf("json unmarshal err %v, msg %v", err, string(msg))
-			_ = s.Send(NewErrMessage(err), conn)
+			// 反序列化失败时可能拿不到请求id，传空字符串
+			_ = s.Send(NewErrMessage("", err), conn)
 			continue
 		}
 
 		// 数据验证
 		if err := s.validator.Validate(&message); err != nil {
 			s.Errorf("message validate err: %v", err)
-			_ = s.Send(NewErrMessage(err), conn)
+			_ = s.Send(NewErrMessage(message.Id, err), conn)
 			continue
 		}
 
@@ -173,32 +190,13 @@ func (s *Server) handlerConn(conn *Conn) {
 			s.Infof("conn message wirte in msgMq %v", message)
 			conn.appendMsgMq(&message)
 		} else {
-			conn.message <- &message
+			// 连接关闭后 handlerWrite 不再消费队列，必须能退出，否则读协程永久阻塞
+			select {
+			case conn.message <- &message:
+			case <-conn.done:
+				return
+			}
 		}
-
-		// 依据消息类型分类处理
-		//switch message.FrameType {
-		//case FramePing:
-		//	// ping 消息回复
-		//	err := s.Send(&Message{FrameType: FramePing}, conn)
-		//	if err != nil {
-		//		return
-		//	}
-		//case FrameData:
-		//	if handler, ok := s.routes[message.Method]; ok {
-		//		handler(s, conn, &message)
-		//	} else {
-		//		err := s.Send(&Message{
-		//			FrameType: FrameData,
-		//			Data:      fmt.Sprintf("不存在请求方法 %v 请仔细检查", message.Method),
-		//		}, conn)
-		//		if err != nil {
-		//			s.Errorf(" conn.WriteMessage err %v, msg %v", err, fmt.Sprintf("不存在请求方法 %v 请仔细检查", message.Method))
-		//			return
-		//		}
-		//	}
-		//}
-
 	}
 }
 
@@ -414,21 +412,32 @@ func (s *Server) GetUsers(cones ...*Conn) []string {
 
 func (s *Server) Close(conn *Conn) {
 	s.RWMutex.Lock()
-	defer s.RWMutex.Unlock()
 	uid := s.connToUser[conn]
-	if uid == "" {
-		// 已经被关闭了连接
-		return
-	}
-
-	fmt.Printf("关闭与%s的链接\n", uid)
 	delete(s.connToUser, conn)
-	delete(s.userToConn, uid)
-	err := conn.Close()
-	if err != nil {
-		s.Errorf("close Conn err %v, userId %s", err, uid)
-		return
+	// 路由表可能已被重复登录逻辑摘走，这里只删仍指向自己的那条，避免误删新连接
+	if uid != "" && s.userToConn[uid] == conn {
+		delete(s.userToConn, uid)
 	}
+	s.RWMutex.Unlock()
+
+	// 路由项可能已经没了，但 socket 一定要关；closeOnce 保证幂等
+	if err := conn.Close(); err != nil {
+		s.Errorf("close Conn err %v, userId %s", err, uid)
+	}
+}
+
+// closeWithReason 统一关闭入口：只在关闭时打一条带原因的日志，避免心跳刷屏。
+// uid 由调用方传入：重复登录路径里旧连接已从路由表摘除，反查会拿到空值。
+func (s *Server) closeWithReason(conn *Conn, uid string, reason string, err error) {
+	// 心跳写失败可能先关一次，读循环随后又关一次，同一连接只保留首次（根因）那条日志
+	conn.logCloseOnce.Do(func() {
+		if err != nil {
+			s.Infof("websocket conn closed, reason: %s, uid: %s, err: %v", reason, uid, err)
+			return
+		}
+		s.Infof("websocket conn closed, reason: %s, uid: %s", reason, uid)
+	})
+	s.Close(conn)
 }
 
 // region 消息发送

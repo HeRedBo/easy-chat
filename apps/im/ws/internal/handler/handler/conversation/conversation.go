@@ -16,7 +16,7 @@ func Chat(srvCtx *svc.ServiceContext) websocket.HandlerFunc {
 	return func(srv *websocket.Server, conn *websocket.Conn, msg *websocket.Message) {
 		var data ws.Chat
 		if err := mapstructure.Decode(msg.Data, &data); err != nil {
-			_ = srv.Send(websocket.NewErrMessage(err), conn)
+			_ = srv.Send(websocket.NewErrMessage(msg.Id, err), conn)
 			return
 		}
 
@@ -41,7 +41,7 @@ func Chat(srvCtx *svc.ServiceContext) websocket.HandlerFunc {
 		})
 
 		if err != nil {
-			err := srv.Send(websocket.NewErrMessage(err), conn)
+			err := srv.Send(websocket.NewErrMessage(msg.Id, err), conn)
 			if err != nil {
 				return
 			}
@@ -63,7 +63,7 @@ func MarkRead(srvCtx *svc.ServiceContext) websocket.HandlerFunc {
 	return func(srv *websocket.Server, conn *websocket.Conn, msg *websocket.Message) {
 		var data ws.MarkRead
 		if err := mapstructure.Decode(msg.Data, &data); err != nil {
-			err := srv.Send(websocket.NewErrMessage(err), conn)
+			err := srv.Send(websocket.NewErrMessage(msg.Id, err), conn)
 			if err != nil {
 				return
 			}
@@ -78,7 +78,7 @@ func MarkRead(srvCtx *svc.ServiceContext) websocket.HandlerFunc {
 		})
 
 		if err != nil {
-			err := srv.Send(websocket.NewErrMessage(err), conn)
+			err := srv.Send(websocket.NewErrMessage(msg.Id, err), conn)
 			if err != nil {
 				return
 			}

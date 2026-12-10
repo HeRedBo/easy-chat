@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -11,7 +12,6 @@ import (
 type Client interface {
 	Close() error
 	Send(v any) error
-	Read(v any) error
 }
 
 type client struct {
@@ -36,7 +36,19 @@ func NewClient(host string, opts ...DialOptions) Client {
 	}
 
 	c.Conn = conn
+	// 服务端会定时发 Ping，必须持续读才能让它收到 Pong，否则连接会被当成死连接踢掉
+	go c.readLoop(conn)
 	return &c
+}
+
+// readLoop 只消费服务端下发的帧（含 Ping 控制帧），读到错误即说明连接不可用
+func (c *client) readLoop(conn *websocket.Conn) {
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			_ = conn.Close()
+			return
+		}
+	}
 }
 
 func (c *client) dial() (*websocket.Conn, error) {
@@ -52,24 +64,30 @@ func (c *client) Send(v any) error {
 	if err != nil {
 		return err
 	}
-	err = c.WriteMessage(websocket.TextMessage, data)
+	err = c.write(data)
 	if err == nil {
 		return nil
 	}
 	// 再增加一个重连发送
+	oldConn := c.Conn
 	conn, err := c.dial()
 	if err != nil {
 		return err
 	}
+	if oldConn != nil {
+		// 旧连接已不可用，关掉后其读循环自行退出
+		_ = oldConn.Close()
+	}
 	c.Conn = conn
-	return c.WriteMessage(websocket.TextMessage, data)
+	go c.readLoop(conn)
+	return c.write(data)
 }
 
-func (c *client) Read(v any) error {
-	_, msg, err := c.Conn.ReadMessage()
-	if err != nil {
+// write 每次写前都设写超时：写阻塞会长时间占住 gorilla 的写锁，
+// 服务端 Ping 对应的 Pong 也会写不出去，连接会静默变成死连接
+func (c *client) write(data []byte) error {
+	if err := c.SetWriteDeadline(time.Now().Add(defaultWriteWait)); err != nil {
 		return err
 	}
-
-	return json.Unmarshal(msg, v)
+	return c.WriteMessage(websocket.TextMessage, data)
 }

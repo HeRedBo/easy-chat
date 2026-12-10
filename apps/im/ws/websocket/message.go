@@ -49,9 +49,12 @@ func NewMessage(formId string, data interface{}) *Message {
 //	}
 //}
 
-func NewErrMessage(err error) *Message {
+// NewErrMessage 构造错误帧；id 回填请求id，客户端才能把错误帧对应到具体请求
+// 无法识别请求id时传空字符串
+func NewErrMessage(id string, err error) *Message {
 	return &Message{
 		FrameType: FrameErr,
+		Id:        id,
 		Data:      err.Error(),
 	}
 }
