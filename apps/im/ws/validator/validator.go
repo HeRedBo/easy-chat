@@ -14,7 +14,7 @@ var validFrameTypes = []uint8{
 
 // frameTypesRequiringId 必须携带 Id 的帧类型列表
 var frameTypesRequiringId = []uint8{
-	uint8(types.FrameData), uint8(types.FrameAck), uint8(types.FrameNoAck),
+	uint8(types.FrameData), uint8(types.FrameAck),
 }
 
 // frameTypesRequiringMethod 必须携带 Method 的帧类型列表

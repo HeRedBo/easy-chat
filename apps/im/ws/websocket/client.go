@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 type Client interface {
@@ -44,9 +45,18 @@ func NewClient(host string, opts ...DialOptions) Client {
 // readLoop 只消费服务端下发的帧（含 Ping 控制帧），读到错误即说明连接不可用
 func (c *client) readLoop(conn *websocket.Conn) {
 	for {
-		if _, _, err := conn.ReadMessage(); err != nil {
+		_, data, err := conn.ReadMessage()
+		if err != nil {
 			_ = conn.Close()
 			return
+		}
+
+		var msg Message
+		if err := json.Unmarshal(data, &msg); err != nil {
+			continue
+		}
+		if msg.FrameType == FrameErr {
+			logx.Errorf("ws server rejected message, id: %s, method: %s, err: %v", msg.Id, msg.Method, msg.Data)
 		}
 	}
 }

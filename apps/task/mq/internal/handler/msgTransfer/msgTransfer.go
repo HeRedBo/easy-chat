@@ -54,12 +54,11 @@ func (m *BaseMsgTransfer) group(ctx context.Context, data *ws.Push) error {
 
 	data.RecvIds = make([]string, 0, len(res.List))
 	for _, member := range res.List {
-		if member.UserId == data.RecvId {
+		if member.UserId == data.SendId {
 			continue
 		}
 		data.RecvIds = append(data.RecvIds, member.UserId)
 	}
-
 	return m.svcCtx.WsClient.Send(websocket.Message{
 		FrameType: websocket.FrameNoAck,
 		Method:    "push",
