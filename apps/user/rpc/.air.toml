@@ -34,7 +34,6 @@ tmp_dir = "tmp"
   post_cmd = []
   pre_cmd = []
   rerun = false
-  rerun_delay = 500
   send_interrupt = true # Windows 无效；macOS/Linux 必须 true 才能优雅退出，false 会直接 SIGKILL
   stop_on_error = false
 

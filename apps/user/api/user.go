@@ -12,9 +12,7 @@ import (
 	"github.com/HeRedBo/easy-chat/apps/user/api/internal/handler"
 	"github.com/HeRedBo/easy-chat/apps/user/api/internal/svc"
 	"github.com/HeRedBo/easy-chat/pkg/configserver"
-	"github.com/HeRedBo/easy-chat/pkg/env"
 	"github.com/HeRedBo/easy-chat/pkg/respx"
-	"github.com/zeromicro/go-zero/core/proc"
 	"github.com/zeromicro/go-zero/rest"
 )
 
@@ -27,55 +25,23 @@ func main() {
 
 	var c config.Config
 	//conf.MustLoad(*configFile, &c)
-	var baseConfig *configserver.Config
-	if env.IsDockerContainer() {
-		// 修复 Docker 容器中 ETCD 地址问题
-		baseConfig = &configserver.Config{
-			ETCDEndpoints:  "host.docker.internal:2379",
-			ProjectKey:     "98c6f2c2287f4c73cea3d40ae7ec3ff2",
-			Namespace:      "user",
-			Configs:        "user-api-dev.yaml",
-			ConfigFilePath: "", // 空字符串表示不存储本地配置文件
-			LogLevel:       "DEBUG",
-		}
-	} else {
-		baseConfig = &configserver.Config{
-			ETCDEndpoints: "127.0.0.1:2379",
-			ProjectKey:    "98c6f2c2287f4c73cea3d40ae7ec3ff2",
-			Namespace:     "user",
-			Configs:       "user-api.yaml",
-			//ConfigFilePath: "./etc/user.yaml",
-			ConfigFilePath: "", // 空字符串代表不存储本地配置文件
-			LogLevel:       "DEBUG",
-		}
-	}
-
-	err := configserver.NewConfigServer(*configFile, configserver.NewSail(baseConfig)).MustLoad(&c, func(bytes []byte) error {
-		var c config.Config
-		_ = configserver.LoadFromJsonBytes(bytes, &c)
-		fmt.Println("配置更新", c)
-		// 配置更新了！
-		proc.WrapUp() // 优雅关闭旧资源
-		// 启新服务
-		wg.Add(1)
-		go func(c config.Config) {
-			defer wg.Done()
-			Run(c)
-		}(c)
-		return nil
-	})
-
-	if err != nil {
+	Configservice := configserver.NewGenericConfigService(*configFile, nil)
+	Configservice.SetConfigs("user-api.yaml").
+		SetNamespace("user").
+		SetRunFunc(func(v any) {
+			// 类型断言
+			cfg, ok := v.(*config.Config)
+			if !ok {
+				panic(fmt.Sprintf("配置类型错误，期望 *config.Config，实际得到：%T", v))
+			}
+			Run(*cfg)
+		})
+	// 启动配置服务
+	if err := Configservice.Start(&c); err != nil {
 		panic(err)
 	}
-	wg.Add(1)
-	go func(c config.Config) {
-		defer wg.Done()
-		Run(c)
-	}(c)
-
-	// 等待所有 goroutine 完成
-	wg.Wait()
+	// 等待服务完成
+	Configservice.Wait()
 }
 
 func Run(c config.Config) {

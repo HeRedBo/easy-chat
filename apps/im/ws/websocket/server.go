@@ -64,7 +64,7 @@ type Server struct {
 func NewServer(addr string, opts ...ServerOptions) *Server {
 	opt := NewServerOption(opts...)
 
-	return &Server{
+	s := &Server{
 		addr:           addr,
 		authentication: opt.Authentication,
 		validator:      validator.NewValidator(),
@@ -77,6 +77,15 @@ func NewServer(addr string, opts ...ServerOptions) *Server {
 		opt:        &opt,
 		TaskRunner: threading.NewTaskRunner(opt.concurrency),
 	}
+
+	// 构造期就把 http.Server 建好：Start/Stop 都只读该字段，跨 goroutine 写消失。
+	// 用独立 mux 而不是 http.DefaultServeMux，避免同进程第二次 NewServer 时
+	// http.HandleFunc("/ws", ...) 重复注册直接 panic
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ws", s.ServerWs)
+	s.httpSrv = &http.Server{Addr: addr, Handler: mux}
+
+	return s
 }
 
 func (s *Server) ServerWs(w http.ResponseWriter, r *http.Request) {
@@ -480,10 +489,6 @@ func (s *Server) AddRoutes(rs []Route) {
 	}
 }
 func (s *Server) Start() {
-	http.HandleFunc("/ws", s.ServerWs)
-	s.httpSrv = &http.Server{Addr: s.addr}
-
-	// Shutdown 之后 ListenAndServe 固定返回 http.ErrServerClosed，这是正常退出，不是错误
 	if err := s.httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		s.Errorf("ws server exit: %v", err)
 	}
