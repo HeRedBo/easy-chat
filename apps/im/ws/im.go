@@ -40,7 +40,7 @@ func main() {
 		<-quit
 		logx.Info("Received exit signal, shutting down server...")
 		srv.Stop() // 主动关闭服务器，释放端口
-		os.Exit(0)
+		//os.Exit(0)
 	}()
 	srv.Start()
 }

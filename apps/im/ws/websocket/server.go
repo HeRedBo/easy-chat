@@ -54,6 +54,10 @@ type Server struct {
 	userToConn map[string]*Conn
 
 	upgrader websocket.Upgrader
+
+	httpSrv  *http.Server // 新增：持有实例才能 Shutdown
+	stopOnce sync.Once    // 新增：信号 goroutine 和 defer 可能各调一次
+
 	logx.Logger
 }
 
@@ -477,12 +481,57 @@ func (s *Server) AddRoutes(rs []Route) {
 }
 func (s *Server) Start() {
 	http.HandleFunc("/ws", s.ServerWs)
-	err := http.ListenAndServe(s.addr, nil)
-	if err != nil {
-		return
+	s.httpSrv = &http.Server{Addr: s.addr}
+
+	// Shutdown 之后 ListenAndServe 固定返回 http.ErrServerClosed，这是正常退出，不是错误
+	if err := s.httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		s.Errorf("ws server exit: %v", err)
 	}
+
+	// err := http.ListenAndServe(s.addr, nil)
+	// if err != nil {
+	// 	return
+	// }
 }
 
 func (s *Server) Stop() {
+	s.stopOnce.Do(func() {
+
+		// 1、先停监听，不在接新连接
+		if s.httpSrv != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = s.httpSrv.Shutdown(ctx)
+			cancel()
+		}
+
+		// 2. 持读锁做快照：这里只收集，绝对不能在锁内关 socket
+		s.RWMutex.RLock()
+		conns := make([]*Conn, 0, len(s.connToUser))
+		uids := make([]string, 0, len(s.connToUser))
+		for conn, uid := range s.connToUser {
+			conns = append(conns, conn)
+			uids = append(uids, uid)
+		}
+		s.RWMutex.RUnlock()
+
+		// 3. 锁外逐个关闭：摘表 → 关 socket → 读写协程退出，全由 closeWithReason 负责
+		for i, conn := range conns {
+			s.closeWithReason(conn, uids[i], "服务关闭", nil)
+		}
+
+		// 4. 有界等待在途推送
+		done := make(chan struct{})
+		go func() {
+			s.TaskRunner.Wait()
+			close(done)
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			s.Errorf("wait pending push timeout, 部分推送可能被丢弃")
+		}
+	})
+
 	fmt.Println("stop server")
 }
