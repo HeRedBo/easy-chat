@@ -2,11 +2,11 @@ package logic
 
 import (
 	"context"
-	"github.com/HeRedBo/easy-chat/pkg/xerr"
-	"github.com/pkg/errors"
+
 	"github.com/HeRedBo/easy-chat/apps/im/rpc/im"
 	"github.com/HeRedBo/easy-chat/apps/im/rpc/internal/svc"
-
+	"github.com/HeRedBo/easy-chat/pkg/xerr"
+	"github.com/pkg/errors"
 	"github.com/zeromicro/go-zero/core/logx"
 )
 
@@ -30,9 +30,9 @@ func (l *GetChatLogLogic) GetChatLog(in *im.GetChatLogReq) (*im.GetChatLogResp, 
 	if in.MsgId != "" {
 		chatLog, err := l.svcCtx.ChatLogModel.FindOne(l.ctx, in.MsgId)
 		if err != nil {
-			return nil, errors.Wrapf(xerr.NewDBErr(), "find chat by msgId err %v, req $v", err, in.MsgId)
+			return nil, errors.Wrapf(xerr.NewDBErr(), "find chat by msgId err %v, req %v", err, in.MsgId)
 		}
-		
+
 		return &im.GetChatLogResp{
 			List: []*im.ChatLog{
 				{

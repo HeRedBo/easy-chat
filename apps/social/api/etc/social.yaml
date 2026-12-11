@@ -29,14 +29,14 @@ Redisx:
 RpcRetry:
   user.User:
     MaxAttempts: 3
-    InitialBackoff: "100ms"
+    InitialBackoff: "0.1s"
     MaxBackoff: "1s"
     BackoffMultiplier: 2.0
     RetryableStatusCodes:
       - UNAVAILABLE
   social.social:
     MaxAttempts: 3
-    InitialBackoff: "100ms"
+    InitialBackoff: "0.1s"
     MaxBackoff: "1s"
     BackoffMultiplier: 2.0
     RetryableStatusCodes:
@@ -44,7 +44,7 @@ RpcRetry:
       - DEADLINE_EXCEEDED
   im.Im:
     MaxAttempts: 3
-    InitialBackoff: "100ms"
+    InitialBackoff: "0.1s"
     MaxBackoff: "1s"
     BackoffMultiplier: 2.0
     RetryableStatusCodes:

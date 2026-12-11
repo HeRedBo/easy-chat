@@ -30,7 +30,7 @@ UserRpc:
 RpcRetry:
   user.User:
     MaxAttempts: 3
-    InitialBackoff: "100ms"
+    InitialBackoff: "0.1s"
     MaxBackoff: "1s"
     BackoffMultiplier: 2.0
     RetryableStatusCodes:

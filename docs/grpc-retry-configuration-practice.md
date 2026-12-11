@@ -142,10 +142,10 @@ type RetryPolicy struct {
 }
 
 // BuildGlobalRetryOption 将所有服务的重试策略合并为单个 ClientOption
-// 关键：显式保留 "loadBalancingPolicy": "p2c"，防止覆盖 go-zero 的负载均衡配置
+// 关键：显式保留 "loadBalancingPolicy": "p2c_ewma"，防止覆盖 go-zero 的负载均衡配置
 func BuildGlobalRetryOption(policies map[string]RetryPolicy) zrpc.ClientOption {
 	cfg := serviceConfig{
-		LoadBalancingPolicy: "p2c",
+		LoadBalancingPolicy: "p2c_ewma",
 	}
 	if len(policies) > 0 {
 		// 构建 methodConfig 数组...
@@ -373,7 +373,7 @@ gRPC-Go 对 ServiceConfig JSON 的解析相对宽松，但建议遵循其测试�
     "name": [{"service": "user.User"}],
     "retryPolicy": {
       "MaxAttempts": 3,
-      "InitialBackoff": "100ms",
+      "InitialBackoff": "0.1s",
       "MaxBackoff": "1s",
       "BackoffMultiplier": 2.0,
       "RetryableStatusCodes": ["UNAVAILABLE"]

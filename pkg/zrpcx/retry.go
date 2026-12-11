@@ -36,7 +36,8 @@ type nameConfig struct {
 // It explicitly preserves go-zero's p2c load balancing policy.
 func BuildGlobalRetryOption(policies map[string]RetryPolicy) zrpc.ClientOption {
 	cfg := serviceConfig{
-		LoadBalancingPolicy: "p2c",
+		// 必须用 go-zero 注册的 balancer 名 p2c_ewma，写成 p2c 等其它名字 gRPC 不认识，会被静默回落成 pick_first
+		LoadBalancingPolicy: "p2c_ewma",
 	}
 
 	if len(policies) > 0 {
