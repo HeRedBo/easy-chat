@@ -35,7 +35,7 @@ tmp_dir = "tmp"
   pre_cmd = []
   rerun = false
   rerun_delay = 500
-  send_interrupt = false # Mac 必关，不影响 Windows
+  send_interrupt = true # Windows 无效；macOS/Linux 必须 true 才能优雅退出，false 会直接 SIGKILL
   stop_on_error = false
 
 [color]
