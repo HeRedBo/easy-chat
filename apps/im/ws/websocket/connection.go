@@ -114,7 +114,7 @@ func (c *Conn) appendMsgMq(msg *Message) {
 	}
 
 	// 因为意外发送ack消息 直接过滤
-	if msg.FrameType == FrameAck {
+	if msg.FrameType == FrameAck || msg.FrameType == FramePing || msg.Id == "" {
 		return
 	}
 

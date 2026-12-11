@@ -198,7 +198,7 @@ func (s *Server) handlerConn(conn *Conn) {
 			continue
 		}
 
-		if s.opt.ack != NoAck && message.FrameType != FrameNoAck {
+		if s.isAck(&message) {
 			// 将消息添加到队列中
 			s.Infof("conn message wirte in msgMq %v", message)
 			conn.appendMsgMq(&message)
@@ -217,28 +217,9 @@ func (s *Server) isAck(message *Message) bool {
 	if message == nil {
 		return s.opt.ack != NoAck
 	}
-	return s.opt.ack != NoAck && message.FrameType != FrameNoAck
+	return s.opt.ack != NoAck && message.FrameType != FrameNoAck && message.FrameType != FramePing
 }
 func (s *Server) readAck(conn *Conn) {
-
-	// 记录失败次数在处理
-	send := func(msg *Message, conn *Conn) error {
-		err := s.Send(msg, conn)
-		if err == nil {
-			return nil
-		}
-
-		s.Errorf("message ack OnlyAck err: %v message %v", err, msg)
-		conn.readMessages[0].ErrCount++
-		conn.messageMu.Unlock()
-
-		tempDelay := time.Duration(200*conn.readMessages[0].ErrCount) * time.Millisecond
-		if delay := 1 * time.Second; tempDelay > delay {
-			tempDelay = delay
-		}
-		time.Sleep(tempDelay)
-		return err
-	}
 
 	for {
 		select {
@@ -263,12 +244,13 @@ func (s *Server) readAck(conn *Conn) {
 		// 根据ack 的确认策略选择合适得处理方式
 		switch s.opt.ack {
 		case OnlyAck:
-			err := send(&Message{
+			err := s.Send(&Message{
 				FrameType: FrameAck,
 				AckSeq:    message.AckSeq + 1,
 				Id:        message.Id,
 			}, conn)
 			if err != nil {
+				conn.messageMu.Unlock()
 				return
 			}
 			// 只回答 向客户端发送 ack
@@ -277,29 +259,31 @@ func (s *Server) readAck(conn *Conn) {
 			conn.message <- message
 			s.Infof("message ack onlyAck send success mid %v", message.Id)
 		case RigorAck:
+			// 先回
 			if message.AckSeq == 0 {
 				//还未发送过确认信息
 				conn.readMessages[0].AckSeq++
 				conn.readMessages[0].AckTime = time.Now()
-				err := send(&Message{
+				err := s.Send(&Message{
 					FrameType: FrameAck,
 					AckSeq:    message.AckSeq,
 					Id:        message.Id,
 				}, conn)
 				if err != nil {
+					conn.messageMu.Unlock()
 					return
 				}
 				conn.messageMu.Unlock()
 				s.Infof("message ack rigorAck send  mid %v seq %v, time %v", message.Id, message.AckSeq, message.AckTime.Unix())
 				continue
 			}
-
 			// 1. 客户端返回结果，再一次确认
 			// 2. 客户端没有确认，考虑是否超过了ack的确认时间
 			// 2.1 未超过，重新发送
 			// 2.2 超过结束确认
 
-			// 已经发送过序号了 需要等待客户端返回确认
+			// 1.客户端返回结果,在一次确认
+			// 得到客户端你的序号
 			msgSeq := conn.readMessageSeq[message.Id]
 			if msgSeq.AckSeq > message.AckSeq {
 				// 客户端确认成功， 可以处理业务了
@@ -322,9 +306,9 @@ func (s *Server) readAck(conn *Conn) {
 				conn.messageMu.Unlock()
 				continue
 			}
-			// 2.1 未超过，重新发送
 			conn.messageMu.Unlock()
-			err := send(&Message{
+			// 2.1 未超过，重新发送
+			err := s.Send(&Message{
 				FrameType: FrameAck,
 				AckSeq:    message.AckSeq,
 				Id:        message.Id,
