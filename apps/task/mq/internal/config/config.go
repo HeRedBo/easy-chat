@@ -18,6 +18,12 @@ type Config struct {
 	MsgChatTransfer kq.KqConf
 	MsgReadTransfer kq.KqConf
 
+	// 推送指令 topic：task/mq 只负责生产，消费在每个 im/ws 节点
+	MsgPush struct {
+		Brokers []string
+		Topic   string
+	}
+
 	MsgReadHandler struct {
 		GroupMsgReadHandler          int
 		GroupMsgReadRecordDelayTime  int64

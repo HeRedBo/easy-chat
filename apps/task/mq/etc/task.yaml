@@ -40,6 +40,12 @@ MsgReadTransfer:
   Offset: first
   Consumers: 4  # 从 1 调整为 4，提升并发处理能力
 
+# 推送指令 topic：task/mq 只生产，由每个 im/ws 节点用各自的 consumer group 广播消费
+MsgPush:
+  Brokers:
+    - 127.0.0.1:9092
+  Topic: msgPush
+
 MsgReadHandler:
   GroupMsgReadHandler: 1
   GroupMsgReadRecordDelayTime: 2

@@ -4,7 +4,7 @@
 # 用途：检查 Topic 是否存在，不存在则自动创建
 
 KAFKA_BOOTSTRAP="127.0.0.1:9092"
-TOPICS=("msgChatTransfer" "msgReadTransfer")
+TOPICS=("msgChatTransfer" "msgReadTransfer" "msgPush")
 PARTITIONS=8
 REPLICATION_FACTOR=1
 

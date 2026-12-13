@@ -18,3 +18,9 @@ MsgMarkRead:
   Addrs:
     - 127.0.0.1:9092
   Topic: msgReadChatTransfer
+
+# 推送指令 topic：task/mq 生产，每个 im/ws 节点用自己的 consumer group 广播消费
+MsgPush:
+  Brokers:
+    - 127.0.0.1:9092
+  Topic: msgPush

@@ -17,20 +17,22 @@ func Push(svc *svc.ServiceContext) websocket.HandlerFunc {
 			_ = srv.Send(websocket.NewErrMessage("", err), conn)
 			return
 		}
-		// 发送的目标
-		switch data.ChatType {
-		case constants.SingleChatType:
-			err := single(srv, &data, data.RecvId)
-			if err != nil {
-				return
-			}
-		case constants.GroupChatType:
-			err := group(srv, &data)
-			if err != nil {
-				return
-			}
-		}
+
+		_ = Deliver(srv, &data)
 	}
+}
+
+// Deliver 按 ChatType 把推送内容投递给本进程存活的连接，供 push 帧入口与 msgPush 消费者复用。
+// 目标不在本机是正常路径（广播消费时每个节点都会拿到全量消息），静默跳过。
+func Deliver(srv *websocket.Server, data *ws.Push) error {
+	// 发送的目标
+	switch data.ChatType {
+	case constants.SingleChatType:
+		return single(srv, data, data.RecvId)
+	case constants.GroupChatType:
+		return group(srv, data)
+	}
+	return nil
 }
 
 func single(srv *websocket.Server, data *ws.Push, recvId string) error {
