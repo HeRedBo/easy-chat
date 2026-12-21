@@ -25,6 +25,9 @@ type Conn struct {
 	readMessages   []*Message
 	readMessageSeq map[string]*Message
 
+	ackQueue  chan *Message
+	clientAck chan *Message
+
 	message chan *Message
 
 	done chan struct{}
@@ -42,6 +45,8 @@ func NewConn(s *Server, w http.ResponseWriter, r *http.Request) *Conn {
 		Conn:           c,
 		s:              s,
 		done:           make(chan struct{}),
+		ackQueue:       make(chan *Message, 64),
+		clientAck:      make(chan *Message, 64),
 		message:        make(chan *Message, 1),
 		readMessageSeq: make(map[string]*Message),
 	}

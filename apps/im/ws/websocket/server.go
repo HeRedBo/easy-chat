@@ -199,9 +199,32 @@ func (s *Server) handlerConn(conn *Conn) {
 		}
 
 		if s.isAck(&message) {
+			if message.Id == "" {
+				s.Errorf("message ack frame missing id, frame_type %v", message.FrameType)
+				continue
+			}
+			if message.FrameType == FrameAck {
+				if s.opt.ack != RigorAck {
+					continue
+				}
+				select {
+				case conn.clientAck <- &message:
+				case <-conn.done:
+					return
+				}
+				continue
+			}
+
+			select {
+			case conn.ackQueue <- &message:
+			case <-conn.done:
+				return
+			}
+			continue
+
 			// 将消息添加到队列中
-			s.Infof("conn message wirte in msgMq %v", message)
-			conn.appendMsgMq(&message)
+			// s.Infof("conn message wirte in msgMq %v", message)
+			// conn.appendMsgMq(&message)
 		} else {
 			// 连接关闭后 handlerWrite 不再消费队列，必须能退出，否则读协程永久阻塞
 			select {
@@ -217,9 +240,146 @@ func (s *Server) isAck(message *Message) bool {
 	if message == nil {
 		return s.opt.ack != NoAck
 	}
-	return s.opt.ack != NoAck && message.FrameType != FrameNoAck && message.FrameType != FramePing
+	return s.opt.ack != NoAck && message.FrameType != FrameNoAck && message.FrameType != FramePing && message.Id != ""
 }
+
 func (s *Server) readAck(conn *Conn) {
+	switch s.opt.ack {
+	case OnlyAck:
+		s.readAckOnly(conn)
+	case RigorAck:
+		s.readAckRigorAck(conn)
+	}
+
+}
+
+func (s *Server) readAckOnly(conn *Conn) {
+	st := NewAckState()
+	for {
+		select {
+		case <-conn.done:
+			return
+		case msg := <-conn.ackQueue:
+			entry, ok := st.add(msg, time.Now())
+			if !ok {
+				s.Errorf("message ack only add fail mid %v", msg.Id)
+				continue // 同一个ID 已在途 ，重复消息丢弃
+			}
+			// 发送消息
+			if err := s.Send(&Message{
+				FrameType: FrameAck,
+				AckSeq:    msg.AckSeq + 1,
+				Id:        msg.Id,
+			}, conn); err != nil {
+				return
+			}
+			entry.confirmed = true
+			if !s.deliverConfirmed(conn, st) {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) readAckRigorAck(conn *Conn) {
+	st := NewAckState()
+	ticker := time.NewTicker(defaultAckSweepInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-conn.done:
+			return
+		case msg := <-conn.ackQueue:
+			now := time.Now()
+			if _, ok := st.add(msg, now); !ok {
+				s.Errorf("message ack rigor add fail mid %v", msg.Id)
+				continue // 同一个ID 已在途 ，重复消息丢弃
+			}
+
+			msg.AckSeq = 1
+			msg.AckTime = now
+			// 理解发送确认消息
+			if err := s.Send(&Message{
+				FrameType: FrameAck,
+				AckSeq:    msg.AckSeq,
+				Id:        msg.Id,
+			}, conn); err != nil {
+				return
+			}
+		case ack := <-conn.clientAck:
+			if !st.confirm(ack) {
+				continue // 重复
+			}
+			if !s.deliverConfirmed(conn, st) {
+				return
+			}
+		case <-ticker.C:
+			if !s.sweepInflight(conn, st) {
+				return
+			}
+			// 队首可能超时被移除，后面已确认的消息要跟着投递
+			if !s.deliverConfirmed(conn, st) {
+				return
+			}
+		}
+
+	}
+}
+
+func (s *Server) deliverConfirmed(conn *Conn, st *ackState) bool {
+	for _, msg := range st.popConfirmed() {
+		select {
+		case conn.message <- msg:
+		case <-conn.done:
+			return false
+		}
+	}
+	return true
+}
+
+// sweepInflight 检查 在途消息，超时未处理信息丢弃 到重发间隔的重新发确认 返回false 表示 连接已关闭
+func (s *Server) sweepInflight(conn *Conn, st *ackState) bool {
+	now := time.Now()
+	var expired []string
+	var resend []*inflightAck
+
+	for _, entry := range st.order {
+
+		if entry.confirmed {
+			continue
+		}
+		if now.Sub(entry.actTime) >= s.opt.actTimeout {
+			expired = append(expired, entry.msg.Id)
+			s.Errorf("message ack rigorAck fail mid %v because timeout", entry.msg.Id)
+			continue
+		}
+		if now.Sub(entry.lastSendAt) >= defaultAckRetryInterval {
+			resend = append(resend, entry)
+		}
+	}
+
+	//删除过数据
+	for _, id := range expired {
+		st.remove(id)
+	}
+
+	// 重发数据
+	for _, entry := range resend {
+		if err := s.Send(&Message{
+			FrameType: FrameAck,
+			AckSeq:    entry.msg.AckSeq,
+			Id:        entry.msg.Id,
+		}, conn); err != nil {
+			return false
+		}
+		entry.lastSendAt = now
+	}
+	return true
+
+}
+
+func (s *Server) readAckOld(conn *Conn) {
 
 	for {
 		select {

@@ -3,7 +3,10 @@ package websocket
 import "time"
 
 const (
-	defaultAckTimeout  = 30 * time.Second
+	defaultAckTimeout       = 30 * time.Second
+	defaultAckRetryInterval = 3 * time.Second        // RigorAck 重发确认的间隔
+	defaultAckSweepInterval = 500 * time.Millisecond // 巡检超时与重发的周期
+
 	defaultConcurrency = 10
 
 	// defaultPingInterval 服务端发 Ping 的间隔，用来驱动客户端回 Pong
