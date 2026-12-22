@@ -23,7 +23,7 @@ func main() {
 	ctx := svc.NewServiceContext(c)
 	srv := websocket.NewServer(c.ListenOn,
 		websocket.WithServerAuthentication(handler.NewJwtAuth(ctx)),
-		//websocket.WithServerAck(websocket.OnlyAck),
+		websocket.WithServerAck(websocket.RigorAck),
 	)
 
 	handler.RegisterHandlers(srv, ctx)

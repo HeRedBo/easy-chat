@@ -489,6 +489,7 @@ func (s *Server) handlerWrite(conn *Conn) {
 		case <-conn.done:
 			return
 		case message := <-conn.message:
+
 			// 依据请求消息类型分类处理
 			switch message.FrameType {
 			case FramePing:
@@ -504,14 +505,12 @@ func (s *Server) handlerWrite(conn *Conn) {
 					}, conn)
 				}
 			}
-
-			if s.isAck(message) {
-				// 删除 消息ack的序号记录
-				conn.messageMu.Lock()
-				delete(conn.readMessageSeq, message.Id)
-				conn.messageMu.Unlock()
-			}
-
+			// if s.isAck(message) {
+			// 	// 删除 消息ack的序号记录
+			// 	conn.messageMu.Lock()
+			// 	delete(conn.readMessageSeq, message.Id)
+			// 	conn.messageMu.Unlock()
+			// }
 		}
 	}
 }
